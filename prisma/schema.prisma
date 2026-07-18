@@ -1,0 +1,60 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Product {
+  id         String      @id @default(cuid())
+  name       String
+  imageUrl   String?
+  price      Float
+  unit       String      @default("unit")
+  active     Boolean     @default(true)
+  createdAt  DateTime    @default(now())
+  orderItems OrderItem[]
+}
+
+model Order {
+  id            String      @id @default(cuid())
+  customerName  String
+  phone         String
+  deliveryDate  String
+  notes         String?
+  paid          Boolean     @default(false)
+  paymentMethod String?
+  amount        Float?
+  settled       Boolean     @default(false)
+  amountPaid    Float?
+  datePaid      String?
+  createdAt     DateTime    @default(now())
+  items         OrderItem[]
+}
+
+model OrderItem {
+  id          String   @id @default(cuid())
+  orderId     String
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId   String?
+  product     Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  productName String
+  unit        String
+  unitPrice   Float
+  qty         Int
+}
+
+model Customer {
+  phone       String   @id
+  name        String
+  houseNumber String?
+  balance     Float    @default(0)
+  updatedAt   DateTime @updatedAt
+}
