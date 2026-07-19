@@ -52,7 +52,8 @@ export default async function TransactionsPage({
     { header: "House Number", value: (o) => o.houseNumber ?? "" },
     { header: "Delivery Date", value: (o) => o.deliveryDate },
     { header: "Date Paid", value: (o) => o.datePaid ?? "" },
-    { header: "Amount Paid", value: (o) => o.amountPaid ?? 0 },
+    { header: "Invoiced", value: (o) => o.amount ?? 0 },
+    { header: "Paid", value: (o) => o.amountPaid ?? 0 },
     { header: "Items", value: (o) => o.items.map((i) => `${i.productName} x${i.qty}`).join("; ") },
   ]);
 
@@ -105,7 +106,8 @@ export default async function TransactionsPage({
                 <th className="pb-2 pr-4 font-medium">Delivery</th>
                 <th className="pb-2 pr-4 font-medium">Items</th>
                 <th className="pb-2 pr-4 font-medium">Date paid</th>
-                <th className="pb-2 pr-4 font-medium">Amount paid</th>
+                <th className="pb-2 pr-4 font-medium">Invoiced</th>
+                <th className="pb-2 pr-4 font-medium">Paid</th>
                 <th className="pb-2 font-medium"></th>
               </tr>
             </thead>

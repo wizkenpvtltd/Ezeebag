@@ -247,7 +247,7 @@ export async function payRemainingDue(
         paid: true,
         paymentMethod: paymentMethod || null,
         amount: orderTotal,
-        amountPaid: orderTotal,
+        amountPaid: amount,
         datePaid,
       },
     }),

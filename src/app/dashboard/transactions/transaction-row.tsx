@@ -19,6 +19,7 @@ type Order = {
   houseNumber: string | null;
   deliveryDate: string;
   datePaid: string | null;
+  amount: number | null;
   amountPaid: number | null;
   items: OrderItem[];
 };
@@ -82,6 +83,20 @@ export default function TransactionRow({ order }: { order: Order }) {
           />
         ) : (
           order.datePaid
+        )}
+      </td>
+      <td className="py-3 pr-4 text-sm text-zinc-300">
+        {editing ? (
+          <input
+            type="number"
+            min={0}
+            step="0.01"
+            value={amountPaid}
+            onChange={(e) => setAmountPaid(e.target.value)}
+            className={`w-24 ${smallInput}`}
+          />
+        ) : (
+          `₹${order.amount ?? 0}`
         )}
       </td>
       <td className="py-3 pr-4 font-medium text-zinc-100">

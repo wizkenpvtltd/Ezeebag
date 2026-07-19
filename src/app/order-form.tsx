@@ -54,11 +54,11 @@ export default function OrderForm({ products }: { products: Product[] }) {
   const [placedOrder, setPlacedOrder] = useState<PlacedOrder | null>(null);
 
   useEffect(() => {
-    if (state.ok && pendingSnapshot.current) {
+    if (!pending && state.ok && pendingSnapshot.current) {
       setPlacedOrder(pendingSnapshot.current);
       pendingSnapshot.current = null;
     }
-  }, [state.ok]);
+  }, [pending, state.ok]);
 
   useEffect(() => {
     const normalized = normalizePhone(phone);
