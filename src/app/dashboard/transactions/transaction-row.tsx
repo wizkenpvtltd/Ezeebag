@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { updateTransaction, deleteTransaction } from "@/app/actions";
 import { secondaryButton, dangerButton } from "@/lib/ui";
+import Spinner from "@/components/spinner";
 
 type OrderItem = {
   id: string;
@@ -15,6 +16,7 @@ type Order = {
   id: string;
   customerName: string;
   phone: string;
+  houseNumber: string | null;
   deliveryDate: string;
   datePaid: string | null;
   amountPaid: number | null;
@@ -60,6 +62,7 @@ export default function TransactionRow({ order }: { order: Order }) {
       <td className="py-3 pr-4">
         <div className="font-medium text-zinc-100">{order.customerName}</div>
         <div className="text-sm text-zinc-500">{order.phone}</div>
+        {order.houseNumber && <div className="text-sm text-zinc-500">House: {order.houseNumber}</div>}
       </td>
       <td className="py-3 pr-4 text-sm text-zinc-300">{order.deliveryDate}</td>
       <td className="py-3 pr-4 text-sm text-zinc-300">
@@ -100,7 +103,7 @@ export default function TransactionRow({ order }: { order: Order }) {
           {editing ? (
             <>
               <button onClick={handleSave} disabled={isPending} className={secondaryButton}>
-                Save
+                {isPending ? <Spinner /> : "Save"}
               </button>
               <button
                 onClick={() => {
@@ -120,7 +123,7 @@ export default function TransactionRow({ order }: { order: Order }) {
             </button>
           )}
           <button onClick={handleDelete} disabled={isPending} className={dangerButton}>
-            Delete
+            {isPending ? <Spinner /> : "Delete"}
           </button>
           {error && <p className="text-xs text-red-400">{error}</p>}
         </div>

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { isAuthed } from "@/app/actions";
+import { normalizePhone, isValidPhone } from "@/lib/phone";
 
 export type CustomerFormState = {
   ok: boolean;
@@ -15,13 +16,13 @@ export async function createCustomer(
 ): Promise<CustomerFormState> {
   if (!(await isAuthed())) return { ok: false, error: "Unauthorized" };
 
-  const phone = String(formData.get("phone") ?? "").trim();
+  const phone = normalizePhone(String(formData.get("phone") ?? ""));
   const name = String(formData.get("name") ?? "").trim();
   const houseNumber = String(formData.get("houseNumber") ?? "").trim();
   const balance = Number(formData.get("balance") ?? 0);
 
-  if (!phone || !name) {
-    return { ok: false, error: "Phone number and name are required." };
+  if (!isValidPhone(phone) || !name) {
+    return { ok: false, error: "A valid 10-digit phone number and name are required." };
   }
   if (!Number.isFinite(balance)) {
     return { ok: false, error: "Enter a valid balance." };

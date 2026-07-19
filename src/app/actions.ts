@@ -4,8 +4,13 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { normalizePhone, isValidPhone } from "@/lib/phone";
 
 const AUTH_COOKIE = "shop_session";
+
+function todayIso() {
+  return new Date().toISOString().slice(0, 10);
+}
 
 export type CreateOrderState = {
   ok: boolean;
@@ -19,10 +24,10 @@ export type CustomerLookup = {
 };
 
 export async function getCustomerInfo(phone: string): Promise<CustomerLookup | null> {
-  const trimmed = phone.trim();
-  if (!trimmed) return null;
+  const normalized = normalizePhone(phone);
+  if (!isValidPhone(normalized)) return null;
 
-  const customer = await prisma.customer.findUnique({ where: { phone: trimmed } });
+  const customer = await prisma.customer.findUnique({ where: { phone: normalized } });
   if (!customer) return null;
   return { name: customer.name, balance: customer.balance, houseNumber: customer.houseNumber };
 }
@@ -32,15 +37,15 @@ export async function createOrder(
   formData: FormData
 ): Promise<CreateOrderState> {
   const customerName = String(formData.get("customerName") ?? "").trim();
-  const phone = String(formData.get("phone") ?? "").trim();
+  const phone = normalizePhone(String(formData.get("phone") ?? ""));
   const houseNumber = String(formData.get("houseNumber") ?? "").trim();
   const deliveryDate = String(formData.get("deliveryDate") ?? "").trim();
   const notes = String(formData.get("notes") ?? "").trim();
 
-  if (!customerName || !phone || !houseNumber || !deliveryDate) {
+  if (!customerName || !isValidPhone(phone) || !houseNumber || !deliveryDate) {
     return {
       ok: false,
-      error: "Please fill in your name, phone, apartment number, and delivery date.",
+      error: "Please fill in your name, a valid 10-digit phone number, apartment number, and delivery date.",
     };
   }
 
@@ -95,6 +100,7 @@ export async function createOrder(
       data: {
         customerName,
         phone,
+        houseNumber,
         deliveryDate,
         notes: notes || null,
         items: { create: items },
@@ -156,21 +162,6 @@ export async function isAuthed(): Promise<boolean> {
   return store.get(AUTH_COOKIE)?.value === expected;
 }
 
-export async function setPaid(id: string, paid: boolean, paymentMethod: string, amount: string) {
-  if (!(await isAuthed())) throw new Error("Unauthorized");
-
-  await prisma.order.update({
-    where: { id },
-    data: {
-      paid,
-      paymentMethod: paid ? paymentMethod || null : null,
-      amount: paid && amount ? Number(amount) : null,
-    },
-  });
-
-  revalidatePath("/dashboard");
-}
-
 export async function deleteOrder(id: string) {
   if (!(await isAuthed())) throw new Error("Unauthorized");
 
@@ -178,47 +169,158 @@ export async function deleteOrder(id: string) {
   revalidatePath("/dashboard");
 }
 
-export async function settleOrder(id: string, amountPaid: string, datePaid: string) {
+export async function markDelivered(id: string) {
   if (!(await isAuthed())) throw new Error("Unauthorized");
 
-  const amount = Number(amountPaid);
-  if (!Number.isFinite(amount) || amount < 0) {
-    throw new Error("Enter a valid amount paid.");
-  }
-  if (!datePaid) {
-    throw new Error("Enter a valid date paid.");
-  }
-
-  const order = await prisma.order.findUnique({
-    where: { id },
-    include: { items: true },
-  });
+  const order = await prisma.order.findUnique({ where: { id }, include: { items: true } });
   if (!order) throw new Error("Order not found.");
+  if (order.delivered) throw new Error("Order is already delivered.");
 
   const orderTotal = order.items.reduce((sum, i) => sum + i.qty * i.unitPrice, 0);
-  const adjustment = amount - orderTotal;
+  const customer = await prisma.customer.findUnique({ where: { phone: order.phone } });
+  const balanceBefore = customer?.balance ?? 0;
+  const balanceAfter = balanceBefore - orderTotal;
+  const fullyCovered = balanceAfter >= 0;
 
   await prisma.$transaction([
     prisma.order.update({
       where: { id },
       data: {
-        settled: true,
-        amountPaid: amount,
-        datePaid,
-        paid: true,
-        amount,
+        delivered: true,
+        ...(fullyCovered
+          ? {
+              settled: true,
+              paid: true,
+              amount: orderTotal,
+              amountPaid: orderTotal,
+              datePaid: todayIso(),
+            }
+          : {}),
       },
     }),
     prisma.customer.upsert({
       where: { phone: order.phone },
-      update: { balance: { increment: adjustment } },
-      create: { phone: order.phone, name: order.customerName, balance: adjustment },
+      update: { balance: balanceAfter },
+      create: {
+        phone: order.phone,
+        name: order.customerName,
+        houseNumber: order.houseNumber,
+        balance: balanceAfter,
+      },
     }),
   ]);
 
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/transactions");
   revalidatePath("/dashboard/customers");
+}
+
+export async function payRemainingDue(
+  id: string,
+  amountPaid: string,
+  datePaid: string,
+  paymentMethod: string
+) {
+  if (!(await isAuthed())) throw new Error("Unauthorized");
+
+  const amount = Number(amountPaid);
+  if (!Number.isFinite(amount) || amount < 0) {
+    throw new Error("Enter a valid amount.");
+  }
+  if (!datePaid) {
+    throw new Error("Enter a valid date.");
+  }
+
+  const order = await prisma.order.findUnique({ where: { id }, include: { items: true } });
+  if (!order) throw new Error("Order not found.");
+  if (!order.delivered || order.settled) {
+    throw new Error("This order is not awaiting payment.");
+  }
+
+  const orderTotal = order.items.reduce((sum, i) => sum + i.qty * i.unitPrice, 0);
+
+  await prisma.$transaction([
+    prisma.order.update({
+      where: { id },
+      data: {
+        settled: true,
+        paid: true,
+        paymentMethod: paymentMethod || null,
+        amount: orderTotal,
+        amountPaid: orderTotal,
+        datePaid,
+      },
+    }),
+    prisma.customer.upsert({
+      where: { phone: order.phone },
+      update: { balance: { increment: amount } },
+      create: {
+        phone: order.phone,
+        name: order.customerName,
+        houseNumber: order.houseNumber,
+        balance: amount,
+      },
+    }),
+  ]);
+
+  revalidatePath("/dashboard");
+  revalidatePath("/dashboard/transactions");
+  revalidatePath("/dashboard/customers");
+}
+
+export async function modifyOrderItems(id: string, itemsJson: string) {
+  if (!(await isAuthed())) throw new Error("Unauthorized");
+
+  const order = await prisma.order.findUnique({ where: { id } });
+  if (!order) throw new Error("Order not found.");
+  if (order.delivered || order.settled) {
+    throw new Error("Cannot modify an order that has already been delivered.");
+  }
+
+  let rawItems: unknown;
+  try {
+    rawItems = JSON.parse(itemsJson);
+  } catch {
+    throw new Error("Invalid items.");
+  }
+  if (!Array.isArray(rawItems)) throw new Error("Invalid items.");
+
+  const lines = rawItems
+    .filter(
+      (l): l is { productId: string; qty: number } =>
+        !!l && typeof l.productId === "string" && Number(l.qty) > 0
+    )
+    .map((l) => ({ productId: l.productId, qty: Math.floor(Number(l.qty)) }));
+
+  if (lines.length === 0) throw new Error("Order must have at least one item.");
+
+  const products = await prisma.product.findMany({
+    where: { id: { in: lines.map((l) => l.productId) }, active: true },
+  });
+  const productMap = new Map(products.map((p) => [p.id, p]));
+
+  const items = lines
+    .map((l) => {
+      const product = productMap.get(l.productId);
+      if (!product) return null;
+      return {
+        productId: product.id,
+        productName: product.name,
+        unit: product.unit,
+        unitPrice: product.price,
+        qty: l.qty,
+      };
+    })
+    .filter((i): i is NonNullable<typeof i> => i !== null);
+
+  if (items.length === 0) throw new Error("The selected products are no longer available.");
+
+  await prisma.$transaction([
+    prisma.orderItem.deleteMany({ where: { orderId: id } }),
+    prisma.order.update({ where: { id }, data: { items: { create: items } } }),
+  ]);
+
+  revalidatePath("/dashboard");
 }
 
 export async function updateTransaction(id: string, amountPaid: string, datePaid: string) {

@@ -3,6 +3,7 @@
 import { useActionState, useRef, useEffect } from "react";
 import { createCustomer, type CustomerFormState } from "@/app/customers-actions";
 import { input, label as labelClass, primaryButton, cardBg } from "@/lib/ui";
+import Spinner from "@/components/spinner";
 
 const initialState: CustomerFormState = { ok: false };
 
@@ -56,7 +57,13 @@ export default function CustomerForm() {
       </div>
 
       <button type="submit" disabled={pending} className={primaryButton}>
-        {pending ? "Adding..." : "Add customer"}
+        {pending ? (
+          <span className="flex items-center gap-1.5">
+            <Spinner /> Adding...
+          </span>
+        ) : (
+          "Add customer"
+        )}
       </button>
 
       {state.error && <p className="w-full text-sm text-red-400">{state.error}</p>}

@@ -2,7 +2,8 @@
 
 import { useActionState, useRef, useEffect, useState } from "react";
 import { createOrder, getCustomerInfo, type CreateOrderState } from "@/app/actions";
-import { input, label as labelClass, primaryButton } from "@/lib/ui";
+import { normalizePhone, isValidPhone } from "@/lib/phone";
+import { input, label as labelClass, primaryButton, cardBg, heading } from "@/lib/ui";
 
 const initialState: CreateOrderState = { ok: false };
 
@@ -16,40 +17,52 @@ type Product = {
 
 type Line = { productId: string; qty: string };
 
+type PlacedOrder = {
+  customerName: string;
+  phone: string;
+  houseNumber: string;
+  deliveryDate: string;
+  notes: string;
+  items: { name: string; qty: number; unit: string; price: number }[];
+  total: number;
+};
+
 function todayIso() {
   const d = new Date();
   d.setDate(d.getDate() + 1);
   return d.toISOString().slice(0, 10);
 }
 
+function emptyLines(products: Product[]): Line[] {
+  return [{ productId: products[0]?.id ?? "", qty: "1" }];
+}
+
 export default function OrderForm({ products }: { products: Product[] }) {
   const [state, formAction, pending] = useActionState(createOrder, initialState);
   const formRef = useRef<HTMLFormElement>(null);
-  const [lines, setLines] = useState<Line[]>([{ productId: products[0]?.id ?? "", qty: "1" }]);
+  const [lines, setLines] = useState<Line[]>(emptyLines(products));
   const [phone, setPhone] = useState("");
   const [balance, setBalance] = useState<number | null>(null);
   const [balanceLoading, setBalanceLoading] = useState(false);
   const [customerName, setCustomerName] = useState("");
   const [houseNumber, setHouseNumber] = useState("");
   const [knownCustomer, setKnownCustomer] = useState(false);
+  const [deliveryDate, setDeliveryDate] = useState(todayIso());
+  const [notes, setNotes] = useState("");
   const autofilled = useRef(false);
+  const pendingSnapshot = useRef<PlacedOrder | null>(null);
+  const [placedOrder, setPlacedOrder] = useState<PlacedOrder | null>(null);
 
   useEffect(() => {
-    if (state.ok) {
-      formRef.current?.reset();
-      setLines([{ productId: products[0]?.id ?? "", qty: "1" }]);
-      setPhone("");
-      setBalance(null);
-      setCustomerName("");
-      setHouseNumber("");
-      setKnownCustomer(false);
-      autofilled.current = false;
+    if (state.ok && pendingSnapshot.current) {
+      setPlacedOrder(pendingSnapshot.current);
+      pendingSnapshot.current = null;
     }
-  }, [state.ok, products]);
+  }, [state.ok]);
 
   useEffect(() => {
-    const trimmed = phone.trim();
-    if (trimmed.length < 10) {
+    const normalized = normalizePhone(phone);
+    if (!isValidPhone(normalized)) {
       setBalance(null);
       setBalanceLoading(false);
       setKnownCustomer(false);
@@ -62,7 +75,7 @@ export default function OrderForm({ products }: { products: Product[] }) {
     }
     setBalanceLoading(true);
     const timeout = setTimeout(() => {
-      getCustomerInfo(trimmed).then((info) => {
+      getCustomerInfo(normalized).then((info) => {
         setBalance(info?.balance ?? null);
         if (info) {
           setCustomerName(info.name);
@@ -100,11 +113,92 @@ export default function OrderForm({ products }: { products: Product[] }) {
       .filter((l) => l.productId && Number(l.qty) > 0)
       .map((l) => ({ productId: l.productId, qty: Number(l.qty) }));
     formData.set("items", JSON.stringify(items));
+
+    const itemDetails = items.map((l) => {
+      const product = products.find((p) => p.id === l.productId);
+      return {
+        name: product?.name ?? "Item",
+        qty: l.qty,
+        unit: product?.unit ?? "unit",
+        price: product?.price ?? 0,
+      };
+    });
+    const total = itemDetails.reduce((sum, i) => sum + i.qty * i.price, 0);
+
+    pendingSnapshot.current = {
+      customerName,
+      phone,
+      houseNumber,
+      deliveryDate: String(formData.get("deliveryDate") ?? deliveryDate),
+      notes: String(formData.get("notes") ?? notes),
+      items: itemDetails,
+      total,
+    };
+
     formAction(formData);
+  }
+
+  function placeFreshOrder() {
+    setPlacedOrder(null);
+    formRef.current?.reset();
+    setLines(emptyLines(products));
+    setPhone("");
+    setBalance(null);
+    setCustomerName("");
+    setHouseNumber("");
+    setKnownCustomer(false);
+    setDeliveryDate(todayIso());
+    setNotes("");
+    autofilled.current = false;
   }
 
   if (products.length === 0) {
     return <p className="text-sm text-zinc-400">No products are available to order right now. Please check back soon.</p>;
+  }
+
+  if (placedOrder) {
+    return (
+      <div className={`flex flex-col gap-4 ${cardBg} p-5`}>
+        <h2 className={heading}>Order confirmed</h2>
+        <p className="text-sm text-emerald-400">
+          Thanks, {placedOrder.customerName}! We&apos;ll deliver to {placedOrder.houseNumber} on{" "}
+          {placedOrder.deliveryDate}. Payment is collected in person.
+        </p>
+
+        <div className="flex flex-col gap-1 text-sm text-zinc-300">
+          <div>
+            <span className="text-zinc-500">Phone:</span> {placedOrder.phone}
+          </div>
+          <div>
+            <span className="text-zinc-500">Delivery to:</span> {placedOrder.houseNumber}
+          </div>
+          {placedOrder.notes && (
+            <div>
+              <span className="text-zinc-500">Notes:</span> {placedOrder.notes}
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-1 border-t border-zinc-800 pt-3">
+          {placedOrder.items.map((item, i) => (
+            <div key={i} className="flex justify-between text-sm text-zinc-300">
+              <span>
+                {item.name} × {item.qty} {item.unit}
+              </span>
+              <span>₹{item.qty * item.price}</span>
+            </div>
+          ))}
+          <div className="mt-2 flex justify-between border-t border-zinc-800 pt-2 font-medium text-zinc-100">
+            <span>Total</span>
+            <span>₹{placedOrder.total}</span>
+          </div>
+        </div>
+
+        <button onClick={placeFreshOrder} className={primaryButton}>
+          Place fresh order
+        </button>
+      </div>
+    );
   }
 
   return (
@@ -220,7 +314,8 @@ export default function OrderForm({ products }: { products: Product[] }) {
           name="deliveryDate"
           type="date"
           required
-          defaultValue={todayIso()}
+          value={deliveryDate}
+          onChange={(e) => setDeliveryDate(e.target.value)}
           className={input}
         />
       </div>
@@ -229,15 +324,18 @@ export default function OrderForm({ products }: { products: Product[] }) {
         <label htmlFor="notes" className={labelClass}>
           Notes (optional)
         </label>
-        <textarea id="notes" name="notes" rows={2} className={input} placeholder="e.g. leave at the gate" />
+        <textarea
+          id="notes"
+          name="notes"
+          rows={2}
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          className={input}
+          placeholder="e.g. leave at the gate"
+        />
       </div>
 
       {state.error && <p className="text-sm text-red-400">{state.error}</p>}
-      {state.ok && (
-        <p className="text-sm text-emerald-400">
-          Order placed! We&apos;ll see you at delivery. Payment is collected in person.
-        </p>
-      )}
 
       <button type="submit" disabled={pending} className={primaryButton}>
         {pending ? "Placing order..." : "Place order"}

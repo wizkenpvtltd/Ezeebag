@@ -1,14 +1,17 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { updateCustomer, deleteCustomer } from "@/app/customers-actions";
 import { secondaryButton, dangerButton, badgeAdvance, badgeDue, badgeNeutral } from "@/lib/ui";
+import Spinner from "@/components/spinner";
 
 type Customer = {
   phone: string;
   name: string;
   houseNumber: string | null;
   balance: number;
+  activeOrderAmount: number;
 };
 
 const smallInput =
@@ -86,12 +89,15 @@ export default function CustomerRow({ customer }: { customer: Customer }) {
           <BalanceBadge balance={Number(balance)} />
         )}
       </td>
+      <td className="py-3 pr-4 text-sm text-zinc-300">
+        {customer.activeOrderAmount > 0 ? `₹${customer.activeOrderAmount}` : "—"}
+      </td>
       <td className="py-3">
         <div className="flex flex-col items-start gap-1">
           {editing ? (
             <>
-              <button onClick={handleSave} className={secondaryButton}>
-                Save
+              <button onClick={handleSave} disabled={isPending} className={secondaryButton}>
+                {isPending ? <Spinner /> : "Save"}
               </button>
               <button
                 onClick={() => {
@@ -110,8 +116,11 @@ export default function CustomerRow({ customer }: { customer: Customer }) {
               Edit
             </button>
           )}
+          <Link href={`/dashboard/transactions?range=all&phone=${customer.phone}`} className={secondaryButton}>
+            Transactions
+          </Link>
           <button onClick={handleDelete} disabled={isPending} className={dangerButton}>
-            Delete
+            {isPending ? <Spinner /> : "Delete"}
           </button>
           {error && <p className="text-xs text-red-400">{error}</p>}
         </div>

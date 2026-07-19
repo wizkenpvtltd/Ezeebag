@@ -27,11 +27,13 @@ model Order {
   id            String      @id @default(cuid())
   customerName  String
   phone         String
+  houseNumber   String?
   deliveryDate  String
   notes         String?
   paid          Boolean     @default(false)
   paymentMethod String?
   amount        Float?
+  delivered     Boolean     @default(false)
   settled       Boolean     @default(false)
   amountPaid    Float?
   datePaid      String?

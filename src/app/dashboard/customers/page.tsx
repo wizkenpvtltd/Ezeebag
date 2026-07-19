@@ -3,8 +3,10 @@ import { isAuthed } from "@/app/actions";
 import { prisma } from "@/lib/prisma";
 import LoginForm from "../login-form";
 import CustomerForm from "./customer-form";
-import CustomerRow from "./customer-row";
-import { heading, navButton, pillNeutral, pillDanger, pillSuccess, cardBg } from "@/lib/ui";
+import CustomersTable from "./customers-table";
+import ExportCsvButton from "@/components/export-csv-button";
+import { toCsv } from "@/lib/csv";
+import { heading, navButton, pillNeutral, pillDanger, pillSuccess } from "@/lib/ui";
 
 export default async function CustomersPage() {
   const authed = await isAuthed();
@@ -18,9 +20,40 @@ export default async function CustomersPage() {
     );
   }
 
-  const customers = await prisma.customer.findMany({ orderBy: { phone: "asc" } });
+  const [customers, activeOrders, deliveredOrders, settledOrders] = await Promise.all([
+    prisma.customer.findMany({ orderBy: { phone: "asc" } }),
+    prisma.order.findMany({ where: { settled: false }, include: { items: true } }),
+    prisma.order.findMany({ where: { delivered: true }, include: { items: true } }),
+    prisma.order.findMany({ where: { settled: true } }),
+  ]);
+
+  const activeByPhone = new Map<string, number>();
+  for (const order of activeOrders) {
+    const total = order.items.reduce((sum, i) => sum + i.qty * i.unitPrice, 0);
+    activeByPhone.set(order.phone, (activeByPhone.get(order.phone) ?? 0) + total);
+  }
+
+  const customersWithActive = customers.map((c) => ({
+    ...c,
+    activeOrderAmount: activeByPhone.get(c.phone) ?? 0,
+  }));
+
   const totalDue = customers.filter((c) => c.balance < 0).reduce((sum, c) => sum + Math.abs(c.balance), 0);
   const totalAdvance = customers.filter((c) => c.balance > 0).reduce((sum, c) => sum + c.balance, 0);
+
+  const totalInvoiced = deliveredOrders.reduce(
+    (sum, o) => sum + o.items.reduce((s, i) => s + i.qty * i.unitPrice, 0),
+    0
+  );
+  const totalReceived = settledOrders.reduce((sum, o) => sum + (o.amountPaid ?? 0), 0);
+
+  const csv = toCsv(customersWithActive, [
+    { header: "Phone", value: (c) => c.phone },
+    { header: "Name", value: (c) => c.name },
+    { header: "House Number", value: (c) => c.houseNumber ?? "" },
+    { header: "Balance", value: (c) => c.balance },
+    { header: "Active Order Amount", value: (c) => c.activeOrderAmount },
+  ]);
 
   return (
     <div className="flex flex-1 flex-col gap-6 bg-zinc-950 px-6 py-8">
@@ -42,18 +75,21 @@ export default async function CustomersPage() {
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <span className={pillNeutral}>
           {customers.length} customer{customers.length === 1 ? "" : "s"}
         </span>
         <span className={pillDanger}>Total due: ₹{totalDue}</span>
         <span className={pillSuccess}>Total advance: ₹{totalAdvance}</span>
+        <span className={pillNeutral}>Total invoiced: ₹{totalInvoiced}</span>
+        <span className={pillNeutral}>Payment received: ₹{totalReceived}</span>
+        <ExportCsvButton filename="customers.csv" csv={csv} />
       </div>
 
       <p className="text-sm text-zinc-400">
-        Balances update automatically when an order is settled with an amount different from its
-        total. Positive balance means the customer has an advance with the store; negative means
-        they owe a due.
+        Balances update automatically when an order is delivered or paid. Positive balance means
+        the customer has an advance with the store; negative means they owe a due. Active orders
+        are those not yet settled.
       </p>
 
       <CustomerForm />
@@ -61,24 +97,7 @@ export default async function CustomersPage() {
       {customers.length === 0 ? (
         <p className="text-zinc-400">No customers yet. Add one above.</p>
       ) : (
-        <div className={`overflow-x-auto ${cardBg} p-4`}>
-          <table className="w-full text-left">
-            <thead>
-              <tr className="border-b border-zinc-800 text-xs uppercase tracking-wide text-zinc-500">
-                <th className="pb-2 pr-4 font-medium">Phone</th>
-                <th className="pb-2 pr-4 font-medium">Name</th>
-                <th className="pb-2 pr-4 font-medium">House number</th>
-                <th className="pb-2 pr-4 font-medium">Due / Advance</th>
-                <th className="pb-2 font-medium"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {customers.map((c) => (
-                <CustomerRow key={c.phone} customer={c} />
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <CustomersTable customers={customersWithActive} />
       )}
     </div>
   );

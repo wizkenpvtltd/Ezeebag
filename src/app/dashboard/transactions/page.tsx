@@ -5,6 +5,8 @@ import { resolveRange, type RangeKey } from "@/lib/date-range";
 import LoginForm from "../login-form";
 import RangePicker from "./range-picker";
 import TransactionRow from "./transaction-row";
+import ExportCsvButton from "@/components/export-csv-button";
+import { toCsv } from "@/lib/csv";
 import { heading, navButton, pillNeutral, cardBg } from "@/lib/ui";
 
 type SearchParams = Promise<{ [key: string]: string | string[] | undefined }>;
@@ -29,18 +31,30 @@ export default async function TransactionsPage({
   const rangeParam = typeof params.range === "string" ? params.range : "today";
   const customStart = typeof params.start === "string" ? params.start : "";
   const customEnd = typeof params.end === "string" ? params.end : "";
+  const phoneFilter = typeof params.phone === "string" ? params.phone : "";
   const { start, end, key } = resolveRange(rangeParam, customStart, customEnd);
 
   const orders = await prisma.order.findMany({
     where: {
       settled: true,
       ...(start && end ? { datePaid: { gte: start, lte: end } } : {}),
+      ...(phoneFilter ? { phone: phoneFilter } : {}),
     },
     orderBy: [{ datePaid: "desc" }],
     include: { items: true },
   });
 
   const totalRevenue = orders.reduce((sum, o) => sum + (o.amountPaid ?? 0), 0);
+
+  const csv = toCsv(orders, [
+    { header: "Customer", value: (o) => o.customerName },
+    { header: "Phone", value: (o) => o.phone },
+    { header: "House Number", value: (o) => o.houseNumber ?? "" },
+    { header: "Delivery Date", value: (o) => o.deliveryDate },
+    { header: "Date Paid", value: (o) => o.datePaid ?? "" },
+    { header: "Amount Paid", value: (o) => o.amountPaid ?? 0 },
+    { header: "Items", value: (o) => o.items.map((i) => `${i.productName} x${i.qty}`).join("; ") },
+  ]);
 
   return (
     <div className="flex flex-1 flex-col gap-6 bg-zinc-950 px-6 py-8">
@@ -64,11 +78,20 @@ export default async function TransactionsPage({
 
       <RangePicker activeRange={key as RangeKey} customStart={customStart} customEnd={customEnd} />
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <span className={pillNeutral}>
           {orders.length} settled order{orders.length === 1 ? "" : "s"}
         </span>
         <span className={pillNeutral}>Total collected: ₹{totalRevenue}</span>
+        {phoneFilter && (
+          <>
+            <span className={pillNeutral}>Filtered to {phoneFilter}</span>
+            <Link href={`/dashboard/transactions?range=${rangeParam}`} className={navButton}>
+              Clear filter
+            </Link>
+          </>
+        )}
+        <ExportCsvButton filename="transactions.csv" csv={csv} />
       </div>
 
       {orders.length === 0 ? (

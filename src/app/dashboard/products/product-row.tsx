@@ -3,6 +3,7 @@
 import { useRef, useState, useTransition } from "react";
 import { updateProduct, toggleProductActive, deleteProduct } from "@/app/products-actions";
 import { secondaryButton, dangerButton } from "@/lib/ui";
+import Spinner from "@/components/spinner";
 
 type Product = {
   id: string;
@@ -116,8 +117,8 @@ export default function ProductRow({ product }: { product: Product }) {
         <div className="flex flex-col items-start gap-1">
           {editing ? (
             <>
-              <button onClick={handleSave} className={secondaryButton}>
-                Save
+              <button onClick={handleSave} disabled={isPending} className={secondaryButton}>
+                {isPending ? <Spinner /> : "Save"}
               </button>
               <button
                 onClick={() => {
@@ -137,7 +138,7 @@ export default function ProductRow({ product }: { product: Product }) {
             </button>
           )}
           <button onClick={handleDelete} disabled={isPending} className={dangerButton}>
-            Delete
+            {isPending ? <Spinner /> : "Delete"}
           </button>
           {error && <p className="text-xs text-red-400">{error}</p>}
         </div>
